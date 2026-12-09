@@ -7,7 +7,9 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Routing.Matching;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
+using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 
 namespace Handyman.AspNetCore.ApiVersioning.Routing;
@@ -56,6 +58,7 @@ internal class ApiVersionEndpointMatcherPolicy : MatcherPolicy, IEndpointSelecto
 
         var endpointFound = false;
         ApiVersionFeature feature = null;
+        List<ApiVersionDescriptor> rejectedDescriptors = null;
 
         for (var i = 0; i < candidates.Count; i++)
         {
@@ -72,58 +75,48 @@ internal class ApiVersionEndpointMatcherPolicy : MatcherPolicy, IEndpointSelecto
                 continue;
             }
 
-            if (hasInvalidApiVersion)
+            if (hasInvalidApiVersion || !TryMatchVersion(descriptor, requestedApiVersion, out var matchedVersion))
             {
                 candidates.SetValidity(i, false);
-                continue;
-            }
-
-            if (requestedApiVersion is null)
-            {
-                if (!descriptor.IsOptional)
-                {
-                    candidates.SetValidity(i, false);
-                    continue;
-                }
-
-                endpointFound = true;
-                if (descriptor.DefaultVersion is not null)
-                {
-                    (feature ??= new ApiVersionFeature()).SetMatchedVersion(candidate.Endpoint, descriptor.DefaultVersion.Text);
-                }
-
-                continue;
-            }
-
-            IApiVersion matchedVersion = null;
-
-            foreach (var version in descriptor.Versions)
-            {
-                if (!version.IsMatch(requestedApiVersion))
-                    continue;
-
-                matchedVersion = version;
-                break;
-            }
-
-            if (matchedVersion is null)
-            {
-                candidates.SetValidity(i, false);
+                if (!endpointFound)
+                    (rejectedDescriptors ??= new List<ApiVersionDescriptor>()).Add(descriptor);
                 continue;
             }
 
             endpointFound = true;
-            (feature ??= new ApiVersionFeature()).SetMatchedVersion(candidate.Endpoint, matchedVersion.Text);
+            if (matchedVersion is not null)
+                (feature ??= new ApiVersionFeature()).SetMatchedVersion(candidate.Endpoint, matchedVersion.Text);
         }
 
         httpContext.Features.Set(feature);
 
-        if (!endpointFound)
+        if (!endpointFound && rejectedDescriptors is not null)
         {
-            WriteErrorResponse(httpContext, candidates, _apiVersionOptions.InvalidApiVersionStatusCode);
+            WriteErrorResponse(httpContext, rejectedDescriptors, _apiVersionOptions.InvalidApiVersionStatusCode);
         }
 
         return Task.CompletedTask;
+    }
+
+    private static bool TryMatchVersion(ApiVersionDescriptor descriptor, IApiVersion requestedApiVersion, out IApiVersion matchedVersion)
+    {
+        if (requestedApiVersion is null)
+        {
+            matchedVersion = descriptor.DefaultVersion;
+            return descriptor.IsOptional;
+        }
+
+        foreach (var version in descriptor.Versions)
+        {
+            if (version.IsMatch(requestedApiVersion))
+            {
+                matchedVersion = version;
+                return true;
+            }
+        }
+
+        matchedVersion = null;
+        return false;
     }
 
     private static bool HasValidVersionedCandidate(CandidateSet candidates)
@@ -137,14 +130,14 @@ internal class ApiVersionEndpointMatcherPolicy : MatcherPolicy, IEndpointSelecto
         return false;
     }
 
-    private static void WriteErrorResponse(HttpContext httpContext, CandidateSet candidates, int statusCode)
+    private static void WriteErrorResponse(HttpContext httpContext, IReadOnlyList<ApiVersionDescriptor> rejectedDescriptors, int statusCode)
     {
         var actionResultExecutor = httpContext.RequestServices.GetRequiredService<IActionResultExecutor<ObjectResult>>();
 
         var routeData = httpContext.GetRouteData() ?? EmptyRouteData;
         var actionContext = new ActionContext(httpContext, routeData, EmptyActionDescriptor);
 
-        var problemDetails = GetProblemDetails(candidates, statusCode);
+        var problemDetails = GetProblemDetails(rejectedDescriptors, statusCode);
         var result = new ObjectResult(problemDetails) { StatusCode = statusCode };
 
         var requestDelegate = new RequestDelegate(ctx => actionResultExecutor.ExecuteAsync(actionContext, result));
@@ -154,26 +147,17 @@ internal class ApiVersionEndpointMatcherPolicy : MatcherPolicy, IEndpointSelecto
         httpContext.SetEndpoint(endpoint);
     }
 
-    private static ProblemDetails GetProblemDetails(CandidateSet candidates, int statusCode)
+    private static ProblemDetails GetProblemDetails(IReadOnlyList<ApiVersionDescriptor> rejectedDescriptors, int statusCode)
     {
-        var versions = new List<string>();
+        var versions = rejectedDescriptors
+            .SelectMany(descriptor => descriptor.Versions)
+            .Select(version => version.Text)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
 
-        for (var i = 0; i < candidates.Count; i++)
-        {
-            var descriptor = candidates[i].Endpoint.Metadata.GetMetadata<ApiVersionDescriptor>();
-
-            if (descriptor is null)
-                continue;
-
-            foreach (var version in descriptor.Versions)
-            {
-                versions.Add(version.Text);
-            }
-        }
-
-        var detail = versions.Count == 0
+        var detail = versions.Length == 0
             ? "Invalid api version" // this should never happen but just in case...
-            : versions.Count == 1
+            : versions.Length == 1
                 ? $"Supported api version is {versions[0]}."
                 : $"Supported api versions are {string.Join(", ", versions)}.";
 

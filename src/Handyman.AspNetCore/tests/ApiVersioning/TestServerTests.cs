@@ -86,6 +86,8 @@ public class TestServerTests : ControllerBase
     [InlineData("multiple-endpoints", "api-version=x", "Supported api versions are 2.0, 2.1.", "Supported api versions are 2.1, 2.0.")]
     [InlineData("multiple-versions", "", "Supported api versions are 3.0, 3.1.")]
     [InlineData("multiple-versions", "api-version=x", "Supported api versions are 3.0, 3.1.")]
+    [InlineData("constrained/abc", "api-version=x", "Supported api version is 4.0.")]
+    [InlineData("constrained/abc", "api-version=4.1", "Supported api version is 4.0.")]
     [InlineData("version-fallback/123", "api-version=x", "Supported api version is 7.0.")]
     [InlineData("version-fallback/123", "api-version=99.0", "Supported api version is 7.0.")]
     public async Task ShouldHandleUnsupportedApiVersion(string path, string query, params string[] errorDetails)
@@ -160,7 +162,13 @@ public class TestServerTests : ControllerBase
         return $"Get3:{apiVersion}";
     }
 
-    [HttpGet("constrained/{id:int}"), ApiVersion("4.0", Optional = true)]
+    [HttpGet("multiple-versions", Order = 1), ApiVersion("3.1")]
+    public string Get3Fallback()
+    {
+        return nameof(Get3Fallback);
+    }
+
+    [HttpGet("constrained/{id:int}"), ApiVersion("4.1", Optional = true)]
     public string GetNumericId()
     {
         return nameof(GetNumericId);
