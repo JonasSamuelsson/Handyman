@@ -24,6 +24,8 @@ public class TestServerTests : ControllerBase
     [InlineData("multiple-endpoints", "2.1", "Get2_1")]
     [InlineData("multiple-versions", "3.0", "Get3:3.0")]
     [InlineData("multiple-versions", "3.1", "Get3:3.1")]
+    [InlineData("version-selection/latest", "5.0-RC", "GetLatest:5.0-rc")]
+    [InlineData("version-selection/unversioned", "5.0-RC", "GetUnversioned:none")]
     public async Task ShouldInvokeCorrectEndpoint(string path, string apiVersion, string responseContent)
     {
         var client = await CreateTestClient();
@@ -37,6 +39,8 @@ public class TestServerTests : ControllerBase
     [Theory]
     [InlineData("single-endpoint", "Get1:1.0")]
     [InlineData("multiple-endpoints", "Get2_0")]
+    [InlineData("version-selection/latest", "GetLatest:5.0-rc")]
+    [InlineData("version-selection/unversioned", "GetUnversioned:none")]
     public async Task ShouldSupportDefaultVersion(string path, string responseContent)
     {
         var client = await CreateTestClient();
@@ -161,5 +165,23 @@ public class TestServerTests : ControllerBase
     public string GetAlphabeticId()
     {
         return nameof(GetAlphabeticId);
+    }
+
+    [HttpGet("version-selection/latest"), ApiVersion("5.0-rc", DefaultVersion = "5.0-rc", Optional = true)]
+    public string GetLatest(string apiVersion)
+    {
+        return $"GetLatest:{apiVersion}";
+    }
+
+    [HttpGet("version-selection/{id}"), ApiVersion(new[] { "5.0-RC", "6.0" }, DefaultVersion = "6.0", Optional = true)]
+    public string GetById()
+    {
+        return nameof(GetById);
+    }
+
+    [HttpGet("version-selection/unversioned")]
+    public string GetUnversioned(string apiVersion = null)
+    {
+        return $"GetUnversioned:{apiVersion ?? "none"}";
     }
 }

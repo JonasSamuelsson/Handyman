@@ -62,6 +62,7 @@ internal class ApiVersionEndpointMatcherPolicy : MatcherPolicy, IEndpointSelecto
         }
 
         var endpointFound = false;
+        ApiVersionFeature feature = null;
 
         for (var i = 0; i < candidates.Count; i++)
         {
@@ -84,7 +85,7 @@ internal class ApiVersionEndpointMatcherPolicy : MatcherPolicy, IEndpointSelecto
 
                     if (descriptor.DefaultVersion is not null)
                     {
-                        AddApiVersionFeature(httpContext, descriptor.DefaultVersion.Text);
+                        (feature ??= new ApiVersionFeature()).SetMatchedVersion(candidate.Endpoint, descriptor.DefaultVersion.Text);
                     }
                 }
                 else
@@ -116,8 +117,10 @@ internal class ApiVersionEndpointMatcherPolicy : MatcherPolicy, IEndpointSelecto
             }
 
             endpointFound = true;
-            AddApiVersionFeature(httpContext, matchedVersion.Text);
+            (feature ??= new ApiVersionFeature()).SetMatchedVersion(candidate.Endpoint, matchedVersion.Text);
         }
+
+        httpContext.Features.Set(feature);
 
         if (!endpointFound)
         {
@@ -185,10 +188,5 @@ internal class ApiVersionEndpointMatcherPolicy : MatcherPolicy, IEndpointSelecto
             Title = ReasonPhrases.GetReasonPhrase(statusCode),
             Type = $"https://httpstatuses.com/{statusCode}"
         };
-    }
-
-    private static void AddApiVersionFeature(HttpContext httpContext, string version)
-    {
-        httpContext.Features.Set(new ApiVersionFeature { MatchedVersion = version });
     }
 }
