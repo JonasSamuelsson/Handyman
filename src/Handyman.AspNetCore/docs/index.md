@@ -147,7 +147,7 @@ public IEnumerable<string> GetValues()
 }
 ```
 
-Endpoints with optional versioning can specify a default version to use.
+Endpoints with optional versioning can specify a default that matches a declared version under the configured version scheme. Model binding uses the matching declared version's text when the request omits the version.
 
 ``` csharp
 [HttpGet, ApiVersion(new[] { "1.0", "1.1" }, Optional = true, DefaultVersion = "1.1")]

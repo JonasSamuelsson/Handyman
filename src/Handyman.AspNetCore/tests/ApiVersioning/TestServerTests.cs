@@ -172,7 +172,7 @@ public class TestServerTests : ControllerBase
         return nameof(GetAlphabeticId);
     }
 
-    [HttpGet("version-selection/latest"), ApiVersion("5.0-rc", DefaultVersion = "5.0-rc", Optional = true)]
+    [HttpGet("version-selection/latest"), ApiVersion("5.0-rc", DefaultVersion = "5.0-RC", Optional = true)]
     public string GetLatest(string apiVersion)
     {
         return $"GetLatest:{apiVersion}";

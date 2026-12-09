@@ -35,7 +35,7 @@ internal class ApiVersionDescriptorProvider : IActionDescriptorProvider
         if (apiVersionAttribute.Versions.Count == 0)
             throw new InvalidOperationException($"{action.DisplayName} : does not have any supported versions.");
 
-        var defaultApiVersion = !string.IsNullOrWhiteSpace(apiVersionAttribute.DefaultVersion)
+        var configuredDefaultVersion = !string.IsNullOrWhiteSpace(apiVersionAttribute.DefaultVersion)
             ? ParseApiVersion(apiVersionAttribute.DefaultVersion, action)
             : null;
 
@@ -43,9 +43,11 @@ internal class ApiVersionDescriptorProvider : IActionDescriptorProvider
             .Select(x => ParseApiVersion(x, action))
             .ToArray();
 
-        if (defaultApiVersion != null)
+        IApiVersion defaultApiVersion = null;
+        if (configuredDefaultVersion is not null)
         {
-            if (apiVersions.All(x => x.Text != defaultApiVersion.Text))
+            defaultApiVersion = apiVersions.FirstOrDefault(x => x.IsMatch(configuredDefaultVersion));
+            if (defaultApiVersion is null)
             {
                 throw new InvalidOperationException($"{action.DisplayName} : default version does not match any of the supported versions.");
             }
