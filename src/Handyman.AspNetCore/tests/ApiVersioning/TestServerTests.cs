@@ -48,6 +48,33 @@ public class TestServerTests : ControllerBase
     }
 
     [Theory]
+    [InlineData("")]
+    [InlineData("?api-version=4.0")]
+    public async Task ShouldNotReenableCandidateRejectedByRouteConstraint(string query)
+    {
+        var client = await CreateTestClient();
+
+        var response = await client.GetAsync($"api-versioning/constrained/abc{query}");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await response.Content.ReadAsStringAsync()).ShouldBe(nameof(GetAlphabeticId));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("?api-version=4.0")]
+    [InlineData("?api-version=x")]
+    public async Task ShouldLeaveRequestUnmatchedWhenAllRouteConstraintsFail(string query)
+    {
+        var client = await CreateTestClient();
+
+        var response = await client.GetAsync($"api-versioning/constrained/abc-123{query}");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        response.Content.Headers.ContentType.ShouldBeNull();
+    }
+
+    [Theory]
     [InlineData("single-endpoint", "api-version=x", "Supported api version is 1.0.")]
     [InlineData("multiple-endpoints", "api-version=x", "Supported api versions are 2.0, 2.1.")]
     [InlineData("multiple-versions", "", "Supported api versions are 3.0, 3.1.")]
@@ -122,5 +149,17 @@ public class TestServerTests : ControllerBase
     public string Get3(string apiVersion)
     {
         return $"Get3:{apiVersion}";
+    }
+
+    [HttpGet("constrained/{id:int}"), ApiVersion("4.0", Optional = true)]
+    public string GetNumericId()
+    {
+        return nameof(GetNumericId);
+    }
+
+    [HttpGet("constrained/{id:alpha}"), ApiVersion("4.0", Optional = true)]
+    public string GetAlphabeticId()
+    {
+        return nameof(GetAlphabeticId);
     }
 }

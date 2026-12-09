@@ -36,7 +36,7 @@ internal class ApiVersionEndpointMatcherPolicy : MatcherPolicy, IEndpointSelecto
         {
             var descriptor = endpoint.Metadata.GetMetadata<ApiVersionDescriptor>();
 
-            if (descriptor != null)
+            if (descriptor is not null)
             {
                 return true;
             }
@@ -47,6 +47,9 @@ internal class ApiVersionEndpointMatcherPolicy : MatcherPolicy, IEndpointSelecto
 
     public Task ApplyAsync(HttpContext httpContext, CandidateSet candidates)
     {
+        if (!HasValidVersionedCandidate(candidates))
+            return Task.CompletedTask;
+
         IApiVersion requestedApiVersion = null;
 
         if (_apiVersionReader.TryRead(httpContext.Request, out var values))
@@ -62,23 +65,24 @@ internal class ApiVersionEndpointMatcherPolicy : MatcherPolicy, IEndpointSelecto
 
         for (var i = 0; i < candidates.Count; i++)
         {
+            if (!candidates.IsValidCandidate(i))
+                continue;
+
             var candidate = candidates[i];
 
             var descriptor = candidate.Endpoint.Metadata.GetMetadata<ApiVersionDescriptor>();
 
-            if (requestedApiVersion == null)
+            if (requestedApiVersion is null)
             {
-                if (descriptor == null)
+                if (descriptor is null)
                 {
                     endpointFound = true;
-                    candidates.SetValidity(i, true);
                 }
                 else if (descriptor.IsOptional)
                 {
                     endpointFound = true;
-                    candidates.SetValidity(i, true);
 
-                    if (descriptor.DefaultVersion != null)
+                    if (descriptor.DefaultVersion is not null)
                     {
                         AddApiVersionFeature(httpContext, descriptor.DefaultVersion.Text);
                     }
@@ -91,22 +95,28 @@ internal class ApiVersionEndpointMatcherPolicy : MatcherPolicy, IEndpointSelecto
                 continue;
             }
 
-            if (descriptor == null)
+            if (descriptor is null)
                 continue;
+
+            IApiVersion matchedVersion = null;
 
             foreach (var version in descriptor.Versions)
             {
                 if (!version.IsMatch(requestedApiVersion))
-                {
-                    candidates.SetValidity(i, false);
                     continue;
-                }
 
-                endpointFound = true;
-                candidates.SetValidity(i, true);
-                AddApiVersionFeature(httpContext, version.Text);
+                matchedVersion = version;
                 break;
             }
+
+            if (matchedVersion is null)
+            {
+                candidates.SetValidity(i, false);
+                continue;
+            }
+
+            endpointFound = true;
+            AddApiVersionFeature(httpContext, matchedVersion.Text);
         }
 
         if (!endpointFound)
@@ -115,6 +125,17 @@ internal class ApiVersionEndpointMatcherPolicy : MatcherPolicy, IEndpointSelecto
         }
 
         return Task.CompletedTask;
+    }
+
+    private static bool HasValidVersionedCandidate(CandidateSet candidates)
+    {
+        for (var i = 0; i < candidates.Count; i++)
+        {
+            if (candidates.IsValidCandidate(i) && candidates[i].Endpoint.Metadata.GetMetadata<ApiVersionDescriptor>() is not null)
+                return true;
+        }
+
+        return false;
     }
 
     private static void WriteErrorResponse(HttpContext httpContext, CandidateSet candidates, int statusCode)
@@ -142,7 +163,7 @@ internal class ApiVersionEndpointMatcherPolicy : MatcherPolicy, IEndpointSelecto
         {
             var descriptor = candidates[i].Endpoint.Metadata.GetMetadata<ApiVersionDescriptor>();
 
-            if (descriptor == null)
+            if (descriptor is null)
                 continue;
 
             foreach (var version in descriptor.Versions)
