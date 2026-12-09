@@ -170,6 +170,11 @@ public IEnumerable<string> GetValues(string apiVersion)
 }
 ```
 
+### Known limitations
+
+* **Dynamic controller routing:** Actions reached through `MapDynamicControllerRoute` can bypass API version validation because their version metadata may not be available when ASP.NET Core builds the route matcher. In that case, the `apiVersion` parameter is also left unset. Use attribute routing for actions that require version validation.
+* **CORS preflight with header-based versioning:** Browsers list custom headers such as `X-Api-Version` in `Access-Control-Request-Headers` but do not send their values on preflight `OPTIONS` requests. An endpoint that requires a version can reject the preflight before its CORS policy is applied, preventing the browser from sending the actual request. The default `api-version` query parameter avoids this missing-header issue because it is part of the preflight URL.
+
 ## ETags
 
 ETag support binds `If-Match` and `If-None-Match` request headers, compares tags with values such as SQL Server row versions, and writes the `ETag` response header.
