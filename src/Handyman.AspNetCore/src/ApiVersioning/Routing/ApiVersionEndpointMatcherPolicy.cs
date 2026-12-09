@@ -51,15 +51,8 @@ internal class ApiVersionEndpointMatcherPolicy : MatcherPolicy, IEndpointSelecto
             return Task.CompletedTask;
 
         IApiVersion requestedApiVersion = null;
-
-        if (_apiVersionReader.TryRead(httpContext.Request, out var values))
-        {
-            if (!_apiVersionParser.TryParse(values, out requestedApiVersion))
-            {
-                WriteErrorResponse(httpContext, candidates, _apiVersionOptions.InvalidApiVersionStatusCode);
-                return Task.CompletedTask;
-            }
-        }
+        var hasInvalidApiVersion = _apiVersionReader.TryRead(httpContext.Request, out var values)
+            && !_apiVersionParser.TryParse(values, out requestedApiVersion);
 
         var endpointFound = false;
         ApiVersionFeature feature = null;
@@ -73,31 +66,34 @@ internal class ApiVersionEndpointMatcherPolicy : MatcherPolicy, IEndpointSelecto
 
             var descriptor = candidate.Endpoint.Metadata.GetMetadata<ApiVersionDescriptor>();
 
+            if (descriptor is null)
+            {
+                endpointFound = true;
+                continue;
+            }
+
+            if (hasInvalidApiVersion)
+            {
+                candidates.SetValidity(i, false);
+                continue;
+            }
+
             if (requestedApiVersion is null)
             {
-                if (descriptor is null)
-                {
-                    endpointFound = true;
-                }
-                else if (descriptor.IsOptional)
-                {
-                    endpointFound = true;
-
-                    if (descriptor.DefaultVersion is not null)
-                    {
-                        (feature ??= new ApiVersionFeature()).SetMatchedVersion(candidate.Endpoint, descriptor.DefaultVersion.Text);
-                    }
-                }
-                else
+                if (!descriptor.IsOptional)
                 {
                     candidates.SetValidity(i, false);
+                    continue;
+                }
+
+                endpointFound = true;
+                if (descriptor.DefaultVersion is not null)
+                {
+                    (feature ??= new ApiVersionFeature()).SetMatchedVersion(candidate.Endpoint, descriptor.DefaultVersion.Text);
                 }
 
                 continue;
             }
-
-            if (descriptor is null)
-                continue;
 
             IApiVersion matchedVersion = null;
 

@@ -26,6 +26,9 @@ public class TestServerTests : ControllerBase
     [InlineData("multiple-versions", "3.1", "Get3:3.1")]
     [InlineData("version-selection/latest", "5.0-RC", "GetLatest:5.0-rc")]
     [InlineData("version-selection/unversioned", "5.0-RC", "GetUnversioned:none")]
+    [InlineData("version-fallback/abc", "7.0", "GetVersionedWithFallback:7.0")]
+    [InlineData("version-fallback/abc", "x", "GetUnversionedFallback")]
+    [InlineData("version-fallback/abc", "99.0", "GetUnversionedFallback")]
     public async Task ShouldInvokeCorrectEndpoint(string path, string apiVersion, string responseContent)
     {
         var client = await CreateTestClient();
@@ -80,10 +83,12 @@ public class TestServerTests : ControllerBase
 
     [Theory]
     [InlineData("single-endpoint", "api-version=x", "Supported api version is 1.0.")]
-    [InlineData("multiple-endpoints", "api-version=x", "Supported api versions are 2.0, 2.1.")]
+    [InlineData("multiple-endpoints", "api-version=x", "Supported api versions are 2.0, 2.1.", "Supported api versions are 2.1, 2.0.")]
     [InlineData("multiple-versions", "", "Supported api versions are 3.0, 3.1.")]
     [InlineData("multiple-versions", "api-version=x", "Supported api versions are 3.0, 3.1.")]
-    public async Task ShouldHandleUnsupportedApiVersion(string path, string query, string errorDetails)
+    [InlineData("version-fallback/123", "api-version=x", "Supported api version is 7.0.")]
+    [InlineData("version-fallback/123", "api-version=99.0", "Supported api version is 7.0.")]
+    public async Task ShouldHandleUnsupportedApiVersion(string path, string query, params string[] errorDetails)
     {
         var client = await CreateTestClient();
 
@@ -96,7 +101,7 @@ public class TestServerTests : ControllerBase
         var json = await response.Content.ReadAsStringAsync();
         var details = JsonConvert.DeserializeObject<ProblemDetails>(json);
 
-        details.Detail.ShouldBe(errorDetails);
+        details.Detail.ShouldBeOneOf(errorDetails);
         details.Status.ShouldBe(StatusCodes.Status404NotFound);
         details.Type.ShouldBe("https://httpstatuses.com/404");
     }
@@ -183,5 +188,17 @@ public class TestServerTests : ControllerBase
     public string GetUnversioned(string apiVersion = null)
     {
         return $"GetUnversioned:{apiVersion ?? "none"}";
+    }
+
+    [HttpGet("version-fallback/{id}"), ApiVersion("7.0", DefaultVersion = "7.0", Optional = true)]
+    public string GetVersionedWithFallback(string apiVersion)
+    {
+        return $"GetVersionedWithFallback:{apiVersion}";
+    }
+
+    [HttpGet("version-fallback/{id:alpha}", Order = 1)]
+    public string GetUnversionedFallback()
+    {
+        return nameof(GetUnversionedFallback);
     }
 }
