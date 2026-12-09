@@ -12,11 +12,13 @@ on:
         default: ubuntu-22.04
         type: string
       publish:
+        description: Publish using NuGet Trusted Publishing. The caller must grant id-token write permission.
         required: false
         type: string
     secrets:
-      nuget:
-        required: true
+      nugetUser:
+        description: NuGet.org profile username for Trusted Publishing, not an email address.
+        required: false
 
 jobs:
   build-test-publish:
@@ -44,12 +46,35 @@ jobs:
         run: dotnet build "${{ inputs.testProjectPath }}" --configuration Release --no-restore
       - name: run tests
         run: dotnet test "${{ inputs.testProjectPath }}" --configuration Release --no-restore --no-build
+      - name: pack nuget package
+        if: ${{ inputs.publish == 'true' }}
+        shell: pwsh
+        run: dotnet pack "${{ inputs.mainProjectPath }}" --configuration Release --include-symbols --no-restore --no-build --output .artifacts
+      - name: log in to nuget
+        if: ${{ inputs.publish == 'true' }}
+        id: nuget-login
+        uses: NuGet/login@v1
+        with:
+          user: ${{ secrets.nugetUser }}
       - name: publish to nuget
         if: ${{ inputs.publish == 'true' }}
         shell: pwsh
+        env:
+          NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
         run: |
-          dotnet pack "${{ inputs.mainProjectPath }}" --configuration Release --include-symbols --no-restore --no-build --output .artifacts
-          get-childitem ./.artifacts/*.nupkg | where-object { $_.Name -notlike "*.symbols.nupkg" } | foreach-object { dotnet nuget push $_ --api-key ${{ secrets.nuget }} --source https://api.nuget.org/v3/index.json }
+          if (!$env:NUGET_API_KEY) {
+            throw "NuGet Trusted Publishing did not return a short-lived API key."
+          }
+          $packages = Get-ChildItem ./.artifacts/*.nupkg | Where-Object { $_.Name -notlike "*.symbols.nupkg" }
+          if (!$packages) {
+            throw "No NuGet packages found in .artifacts."
+          }
+          foreach ($package in $packages) {
+            dotnet nuget push $package.FullName --api-key $env:NUGET_API_KEY --source https://api.nuget.org/v3/index.json
+            if ($LASTEXITCODE -ne 0) {
+              exit $LASTEXITCODE
+            }
+          }
       - name: tag source
         if: ${{ inputs.publish == 'true' }}
         continue-on-error: true

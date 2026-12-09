@@ -19,11 +19,25 @@ on:
 
 jobs:
   build-test-publish:
-    uses: JonasSamuelsson/Handyman/.github/workflows/build-test-publish-v1.yml@master
+    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.publish }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/build-test-publish-v1.yml
     with:
       runsOn: windows-2022
       mainProjectPath: src/Handyman.Tools.Docs/src/Handyman.Tools.Docs.csproj
       testProjectPath: src/Handyman.Tools.Docs/tests/Handyman.Tools.Docs.Tests.csproj
-      publish: ${{ github.event.inputs.publish }}
+
+  publish:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
+    permissions:
+      contents: write
+      id-token: write
+    uses: ./.github/workflows/build-test-publish-v1.yml
+    with:
+      runsOn: windows-2022
+      mainProjectPath: src/Handyman.Tools.Docs/src/Handyman.Tools.Docs.csproj
+      testProjectPath: src/Handyman.Tools.Docs/tests/Handyman.Tools.Docs.Tests.csproj
+      publish: ${{ 'true' }}
     secrets:
-      nuget: ${{ secrets.NUGET }}
+      nugetUser: ${{ secrets.NUGET_USER }}
