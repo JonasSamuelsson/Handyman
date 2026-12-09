@@ -1,16 +1,16 @@
 # Handyman.AspNetCore
 
-This package provides api versioning & e-tag support for asp.net core 3.x applications.
+This package provides API versioning and ETag support for ASP.NET Core applications targeting .NET 8, 9, or 10.
 
 [changelog](./changelog.md)
 
-## Api versioning
+## API versioning
 
-Api versioning is enabled by adding the `ApiVersionAttribute` at the action method level.   It integrates with the asp.net core routing engine so it's possible to declare multiple endpoint with the same http method & route template as long as they have different api versions. The requested api version is read from a `api-version` query string parameter but can be customized. Multiple versioning schemes are supported, `Major.Minor-PreRelease` and `Literal` are provided out of the box with `Major.Minor-PreRelease` as the default but with the ability to provide a custom implementation if required.  
+Add `ApiVersionAttribute` to controller actions to distinguish endpoints with the same HTTP method and route template by version. By default, the requested version comes from the `api-version` query parameter and uses the built-in `Major.Minor-PreRelease` scheme. You can register a custom reader or parser.
 
 ### Usage
 
-Configure the required types in the service provider.
+Register API versioning and map controller endpoints with `MapControllers()`.
 
 ``` csharp
 public void ConfigureServices(IServiceCollection services)
@@ -26,31 +26,32 @@ Decorate endpoints with the `ApiVersionAttribute` to enable validation.
 public class ValuesController : ControllerBase
 {
     [HttpGet, ApiVersion("1.0")]
-    public IEnumerable<string> GetValues()
+    public string[] GetValuesV1()
     {
-        ...
+        return new[] { "one", "two" };
     }
 
     [HttpGet, ApiVersion("2.0")]
-    public IEnumerable<int> GetValues()
+    public int[] GetValuesV2()
     {
-        ...
+        return new[] { 1, 2 };
     }
 }
 ```
+
+`GET /api/values?api-version=2.0` selects `GetValuesV2`. Version matching does not restore routes rejected by route constraints. Unversioned endpoints remain eligible and follow normal ASP.NET Core routing precedence.
+
+If version validation rejects all eligible routes, the response is `ProblemDetails` with `404 Not Found` by default. This can happen if the version is malformed, unsupported, or required but missing. Override the status code with `services.AddApiVersioning(options => options.InvalidApiVersionStatusCode = StatusCodes.Status400BadRequest)`.
 
 ### Versioning schemes
 
 #### Major.Minor-PreRelease (default)
 
-This scheme requires all declared and requested versions to be in one of the following formats `<major>`, `<major>.<minor>`, `<major>-<prerelease>`, `<major>.<minor>-<prerelease>`.  
-`<major>` and `<minor>` must be numerical while `<prerelease>` can contain characters `.0-9a-z`.
-
-Requests with an api version that doesn't conform to the version format will result in a `400 Bad Request` response.
+Declared and requested versions use one of these forms: `<major>`, `<major>.<minor>`, `<major>-<prerelease>`, or `<major>.<minor>-<prerelease>`. Major and minor contain digits; prerelease can contain letters, digits, and dots. Matching compares the full version text without regard to case: `1.0-RC` matches `1.0-rc`, but `1` does not match `1.0`.
 
 #### Custom scheme
 
-Register a custom `IApiVersionParser` implementation to use a custom version scheme.
+Register a custom `IApiVersionParser` implementation to use a different version scheme. This example matches literal version strings exactly.
 
 ``` csharp
 public class LiteralApiVersionParser : IApiVersionParser
@@ -98,7 +99,7 @@ public class HeaderApiVersionReader : IApiVersionReader
 
     public bool TryRead(HttpRequest httpRequest, out StringValues values)
     {
-        return httpRequest.Headers.TryGetValues(HeaderName, out values);
+        return httpRequest.Headers.TryGetValue(HeaderName, out values);
     }
 }
 ```
@@ -125,7 +126,9 @@ public IEnumerable<string> GetValues()
 
 ### Model binding
 
-Add a `string` parameter named `apiVersion` to the action method to access the requested version.
+Add a `string` parameter named `apiVersion` to receive the matched version text declared by the selected endpoint, not the raw request value. If the request omits the version, the binder supplies the selected endpoint's default, if any. Without a matched or default version, the binder leaves the parameter unset.
+
+Registering API versioning reserves this parameter name case-insensitively for `string` parameters, even on unversioned actions. Use a different parameter name for normal MVC route or query binding.
 
 ``` csharp
 [HttpGet, ApiVersion(new[] { "1.0", "1.1" })]
@@ -137,7 +140,7 @@ public IEnumerable<string> GetValues(string apiVersion)
 
 ### Optional versioning
 
-Versioning can be configured as optional per endpoint.
+Set `Optional = true` to let an endpoint match a request that omits its version. An explicit version must still match a declaration.
 
 ``` csharp
 [HttpGet, ApiVersion("1.0", Optional = true)]
@@ -159,23 +162,28 @@ public IEnumerable<string> GetValues(string apiVersion)
 
 ## ETags
 
-This feature simplifies working with `e-tags` by
-* Reading the `e-tag` from `If-Match` and `If-None-Match` headers.
-* Simplify converting between `e-tag` and SQL Server row version and comparing the two.
-* Add `e-tag` header to outgoing http response.
+ETag support binds `If-Match` and `If-None-Match` request headers, compares tags with values such as SQL Server row versions, and writes the `ETag` response header.
 
 ### Setup
 
-Add required services and middleware by calling `IServiceCollection.AddETags()` & `IApplicationBuilder.UseETags()` extension methods.
+Register services with `AddETags()`. Place `UseETags()` after routing and before controller endpoints execute so it can validate headers for the selected endpoint.
 
-### Validate http request e-tag header format
+``` csharp
+var builder = WebApplication.CreateBuilder(args);
+builder.Services.AddETags();
 
-Http request headers `If-Match` or `If-None-Match` will automatically be inspected and if it isn't a valid e-tag (wildcards are supported), it will respond with a `400 Bad request`.
+var app = builder.Build();
+app.UseRouting();
+app.UseETags();
+app.MapControllers();
+app.Run();
+```
 
-### Access request e-tag
+### Bind and validate request ETags
 
-Action method `string` parameters named `ifMatch`, `ifMatchETag`, `ifNoneMatch`, `ifNoneMatchETag` or decorated with `FromIfMatchHeaderAttribute` or `FromIfNoneMatchHeaderAttribute` will be populated with the value from the corresponding header.  
-If the request doesn't contain a matching e-tag header the service will respond with a `428 Precondition required`.
+Use `ifMatch` or `ifMatchETag` to bind `If-Match`, or `ifNoneMatch` or `ifNoneMatchETag` to bind `If-None-Match`. Names are case-insensitive. To use a different parameter name, apply `[FromIfMatchHeader]` or `[FromIfNoneMatchHeader]` to a `string` parameter.
+
+Middleware validates only headers bound by the selected action. It accepts a single weak tag such as `W/"abc"` or the wildcard `*`; strong tags and tag lists are not supported. An invalid bound header returns `400 Bad Request`. A missing bound `If-Match` returns `428 Precondition Required`; `If-None-Match` is optional.
 
 ``` csharp
 [HttpPut]
@@ -184,17 +192,16 @@ public void Store(Payload payload, string ifMatchETag)
     ...
 }
 
-[HttpPut]
-public void Store(Payload payload, [FromIfMatchHeader] string eTag)
+[HttpGet]
+public Item Get([FromIfNoneMatchHeader] string? eTag)
 {
     ...
 }
 ```
 
-### Compare e-tags
+### Compare ETags
 
-Use `ETagUtility.EnsureEquals(...)` to see if the incoming e-tag is up to date.  
-The `EnsureEquals` methods will throw a `PreconditionFailedException` if the values don't match. The exception will be caught by the middleware and converted to a `412 Precondition failed` response.
+Use `ETagUtility.Equals(...)` to compare tag values or `ETagUtility.EnsureEquals(...)` to reject a mismatch. `EnsureEquals` throws `PreconditionFailedException`, which `UseETags()` converts to `412 Precondition Failed`. Wildcard `*` matches any value. Middleware does not compare tags to the current resource or automatically return `304 Not Modified` for `If-None-Match`; handle that logic in your action.
 
 ``` csharp
 public async Task UpdateItem(Item item, string eTag, CancellationToken cancellationToken)
@@ -209,9 +216,9 @@ public async Task UpdateItem(Item item, string eTag, CancellationToken cancellat
 }
 ```
 
-### Generate e-tags
+### Generate ETags
 
-Use `ETagUtility.ToETagValue(...)` to convert byte arrays (sql server _row versions_) to string.
+Use `ETagUtility.ToETagValue(...)` to convert a byte array, such as a SQL Server row version, to an unquoted lowercase hexadecimal value. Use `ETagUtility.ToETag(...)` to include the weak tag wrapper. For example, bytes `{ 0, 1, 12, 123 }` produce `010c7b` or `W/"010c7b"`, respectively.
 
 ``` csharp
 public async Task<Item> GetItem(int itemId, CancellationToken cancellationToken)
@@ -227,9 +234,9 @@ public async Task<Item> GetItem(int itemId, CancellationToken cancellationToken)
 }
 ```
 
-### Write response e-tag header
+### Write the ETag response header
 
-Use the `SetETagHeader` extension method on `HttpResponse` to set the e-tag header.
+Use `Response.SetETagHeader(...)` to set the `ETag` header. It accepts a bare tag value or an already formatted weak tag and validates the resulting header.
 
 ``` csharp
 [HttpGet("{id:int}")]
@@ -243,5 +250,4 @@ public async Task<Item> GetItem(int id)
 
 ### Backwards compatibility
 
-The static `ETagUtility` class was introduced in version 3.8.0, before that there `IETagUtilities` had to be used.  
-`IETagUtilities` is still available for backwards compatibility.
+Use the static `ETagUtility` class for conversions and comparisons. `AddETags()` still registers `IETagUtilities` for backwards compatibility.
