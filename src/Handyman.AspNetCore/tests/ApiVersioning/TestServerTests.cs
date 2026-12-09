@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Newtonsoft.Json;
 using Shouldly;
+using System;
 using System.Net;
 using System.Net.Http;
 using System.Threading.Tasks;
@@ -108,13 +109,26 @@ public class TestServerTests : ControllerBase
         details.Type.ShouldBe("https://httpstatuses.com/404");
     }
 
-    private static async Task<HttpClient> CreateTestClient()
+    [Fact]
+    public async Task ShouldUseInvalidApiVersionStatusCodeConfiguredSeparately()
+    {
+        using var client = await CreateTestClient(services =>
+            services.Configure<ApiVersionOptions>(options => options.InvalidApiVersionStatusCode = StatusCodes.Status400BadRequest));
+
+        using var response = await client.GetAsync("api-versioning/single-endpoint?api-version=x");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+    }
+
+    private static async Task<HttpClient> CreateTestClient(Action<IServiceCollection> configureServices = null)
     {
         var builder = new HostBuilder()
             .ConfigureWebHost(webHost =>
             {
                 webHost.UseTestServer();
                 webHost.UseStartup<Startup>();
+                if (configureServices is not null)
+                    webHost.ConfigureTestServices(configureServices);
             });
 
         var host = await builder.StartAsync();

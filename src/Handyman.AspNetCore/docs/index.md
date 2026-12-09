@@ -41,7 +41,15 @@ public class ValuesController : ControllerBase
 
 `GET /api/values?api-version=2.0` selects `GetValuesV2`. Version matching does not restore routes rejected by route constraints. Unversioned endpoints remain eligible and follow normal ASP.NET Core routing precedence.
 
-If version validation rejects all eligible routes, the response is `ProblemDetails` with `404 Not Found` by default. The detail lists distinct version labels from routes that were eligible before version validation. This error can occur if the version is malformed, unsupported, or required but missing. Override the status code with `services.AddApiVersioning(options => options.InvalidApiVersionStatusCode = StatusCodes.Status400BadRequest)`.
+If version validation rejects all eligible routes, the response is `ProblemDetails` with `404 Not Found` by default. The detail lists distinct version labels from routes that were eligible before version validation. This error can occur if the version is malformed, unsupported, or required but missing.
+
+`ApiVersionOptions` can be configured inline with `services.AddApiVersioning(options => ...)`, or separately before or after registering API versioning:
+
+``` csharp
+services.AddApiVersioning();
+services.Configure<ApiVersionOptions>(options =>
+    options.InvalidApiVersionStatusCode = StatusCodes.Status400BadRequest);
+```
 
 ### Versioning schemes
 

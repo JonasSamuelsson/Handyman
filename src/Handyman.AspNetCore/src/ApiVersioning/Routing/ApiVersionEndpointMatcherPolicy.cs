@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Routing.Matching;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -23,11 +24,11 @@ internal class ApiVersionEndpointMatcherPolicy : MatcherPolicy, IEndpointSelecto
     private readonly IApiVersionParser _apiVersionParser;
     private readonly ApiVersionOptions _apiVersionOptions;
 
-    public ApiVersionEndpointMatcherPolicy(IApiVersionReader apiVersionReader, IApiVersionParser apiVersionParser, ApiVersionOptions apiVersionOptions)
+    public ApiVersionEndpointMatcherPolicy(IApiVersionReader apiVersionReader, IApiVersionParser apiVersionParser, IOptions<ApiVersionOptions> apiVersionOptions)
     {
         _apiVersionReader = apiVersionReader;
         _apiVersionParser = apiVersionParser;
-        _apiVersionOptions = apiVersionOptions;
+        _apiVersionOptions = apiVersionOptions.Value;
     }
 
     public override int Order { get; } = 0;
