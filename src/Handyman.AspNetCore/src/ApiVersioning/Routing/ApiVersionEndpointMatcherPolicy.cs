@@ -57,7 +57,7 @@ internal class ApiVersionEndpointMatcherPolicy : MatcherPolicy, IEndpointSelecto
         var hasInvalidApiVersion = _apiVersionReader.TryRead(httpContext.Request, out var values)
             && !_apiVersionParser.TryParse(values, out requestedApiVersion);
 
-        var endpointFound = false;
+        var shouldWriteErrorResponse = !_apiVersionOptions.SuppressInvalidApiVersionResponse;
         ApiVersionFeature feature = null;
         List<ApiVersionDescriptor> rejectedDescriptors = null;
 
@@ -72,26 +72,26 @@ internal class ApiVersionEndpointMatcherPolicy : MatcherPolicy, IEndpointSelecto
 
             if (descriptor is null)
             {
-                endpointFound = true;
+                shouldWriteErrorResponse = false;
                 continue;
             }
 
             if (hasInvalidApiVersion || !TryMatchVersion(descriptor, requestedApiVersion, out var matchedVersion))
             {
                 candidates.SetValidity(i, false);
-                if (!endpointFound)
+                if (shouldWriteErrorResponse)
                     (rejectedDescriptors ??= new List<ApiVersionDescriptor>()).Add(descriptor);
                 continue;
             }
 
-            endpointFound = true;
+            shouldWriteErrorResponse = false;
             if (matchedVersion is not null)
                 (feature ??= new ApiVersionFeature()).SetMatchedVersion(candidate.Endpoint, matchedVersion.Text);
         }
 
         httpContext.Features.Set(feature);
 
-        if (!endpointFound && rejectedDescriptors is not null)
+        if (shouldWriteErrorResponse && rejectedDescriptors is not null)
         {
             WriteErrorResponse(httpContext, rejectedDescriptors, _apiVersionOptions.InvalidApiVersionStatusCode);
         }

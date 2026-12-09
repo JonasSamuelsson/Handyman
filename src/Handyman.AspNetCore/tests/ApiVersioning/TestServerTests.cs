@@ -120,6 +120,24 @@ public class TestServerTests : ControllerBase
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("?api-version=x")]
+    [InlineData("?api-version=99.0")]
+    public async Task ShouldLeaveInvalidApiVersionUnmatchedWhenResponseIsSuppressed(string query)
+    {
+        using var client = await CreateTestClient(services => services.Configure<ApiVersionOptions>(options =>
+        {
+            options.SuppressInvalidApiVersionResponse = true;
+            options.InvalidApiVersionStatusCode = StatusCodes.Status400BadRequest;
+        }));
+
+        using var response = await client.GetAsync($"api-versioning/multiple-versions{query}");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        response.Content.Headers.ContentType.ShouldBeNull();
+    }
+
     private static async Task<HttpClient> CreateTestClient(Action<IServiceCollection> configureServices = null)
     {
         var builder = new HostBuilder()

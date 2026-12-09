@@ -51,6 +51,8 @@ services.Configure<ApiVersionOptions>(options =>
     options.InvalidApiVersionStatusCode = StatusCodes.Status400BadRequest);
 ```
 
+Set `SuppressInvalidApiVersionResponse` to `true` to let routing continue without a version error response. Endpoints that reject a malformed, unsupported, or required-but-missing version remain ineligible. If no endpoint matches, fallback middleware can handle the request; otherwise ASP.NET Core returns its normal `404 Not Found`. The option defaults to `false` and is not needed for an eligible unversioned fallback endpoint.
+
 ### Versioning schemes
 
 #### Major.Minor-PreRelease (default)
