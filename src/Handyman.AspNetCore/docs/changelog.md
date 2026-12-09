@@ -1,5 +1,13 @@
 # Handyman.AspNetCore changelog
 
+## 4.2.0 - 2026-12-09
+
+* Add support for configuring `ApiVersionOptions` with the .NET options pattern.
+* Add `SuppressInvalidApiVersionResponse` to allow fallback middleware to handle unmatched requests.
+* Preserve route constraints and allow eligible unversioned endpoints to handle requests with invalid API versions.
+* Bind the selected endpoint's matched or default API version and validate defaults using the configured version scheme.
+* List distinct API versions from eligible routes in version error responses.
+
 ## 4.1.0 - 2026-01-11
 
 * Add `net10.0` TFM.
