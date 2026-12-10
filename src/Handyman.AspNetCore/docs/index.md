@@ -51,6 +51,12 @@ services.Configure<ApiVersionOptions>(options =>
     options.InvalidApiVersionStatusCode = StatusCodes.Status400BadRequest);
 ```
 
+### Matcher policy order
+
+`MatcherPolicyOrder` defaults to `0`. Lower values run first. To run version validation after a custom matcher policy that filters candidates at order `100`, configure `MatcherPolicyOrder = 101` at startup. This does not change endpoint priority or the configured fallback mode.
+
+Keep version matching before MVC action constraints (order `100_000`) unless you intentionally want MVC to choose among candidates before checking the requested version. MVC can discard an action that would otherwise match the version.
+
 ### Unversioned endpoint fallback
 
 `UnversionedEndpointFallback` controls whether endpoints without version metadata can handle a request that supplies a malformed or unsupported API version. It applies only when no eligible versioned endpoint accepts the supplied version. Eligibility is determined before version validation, so candidates rejected by path, method, or route constraints do not count.

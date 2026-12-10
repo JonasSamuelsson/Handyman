@@ -29,9 +29,10 @@ internal class ApiVersionEndpointMatcherPolicy : MatcherPolicy, IEndpointSelecto
         _apiVersionReader = apiVersionReader;
         _apiVersionParser = apiVersionParser;
         _apiVersionOptions = apiVersionOptions.Value;
+        Order = _apiVersionOptions.MatcherPolicyOrder;
     }
 
-    public override int Order { get; } = 0;
+    public override int Order { get; }
 
     public bool AppliesToEndpoints(IReadOnlyList<Endpoint> endpoints)
     {

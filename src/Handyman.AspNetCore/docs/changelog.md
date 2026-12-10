@@ -1,5 +1,9 @@
 # Handyman.AspNetCore changelog
 
+## 5.1.0 - 2026-12-10
+
+* Add `MatcherPolicyOrder` to configure when API version matching runs relative to other matcher policies. The default order remains `0`.
+
 ## 5.0.0 - 2026-12-10
 
 * **Breaking:** `UnversionedEndpointFallback` defaults to `Disallow`. If a request supplies an API version that no eligible endpoint accepts, unversioned endpoints no longer handle it, even when they are the only eligible routes. Set the mode to `UnversionedOnly` to keep accepting requests with a supplied version on unversioned-only routes. Requests that omit the version are unaffected by this setting.

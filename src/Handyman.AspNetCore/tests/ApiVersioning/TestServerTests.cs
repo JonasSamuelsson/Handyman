@@ -3,12 +3,15 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.Routing.Matching;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Newtonsoft.Json;
 using Shouldly;
 using System;
+using System.Collections.Generic;
 using System.Net;
 using System.Net.Http;
 using System.Threading.Tasks;
@@ -124,6 +127,27 @@ public class TestServerTests : ControllerBase
     }
 
     [Theory]
+    [InlineData(null, HttpStatusCode.BadRequest)]
+    [InlineData(101, HttpStatusCode.NotFound)]
+    public async Task ShouldRunVersionValidationInConfiguredPolicyOrder(int? matcherPolicyOrder, HttpStatusCode expectedStatusCode)
+    {
+        using var client = await CreateTestClient(services =>
+        {
+            services.AddSingleton<MatcherPolicy>(new RejectCandidatesMatcherPolicy());
+            services.Configure<ApiVersionOptions>(options =>
+            {
+                options.InvalidApiVersionStatusCode = StatusCodes.Status400BadRequest;
+                if (matcherPolicyOrder.HasValue)
+                    options.MatcherPolicyOrder = matcherPolicyOrder.Value;
+            });
+        });
+
+        using var response = await client.GetAsync("api-versioning/single-endpoint?api-version=99.0");
+
+        response.StatusCode.ShouldBe(expectedStatusCode);
+    }
+
+    [Theory]
     [InlineData("multiple-versions", "")]
     [InlineData("multiple-versions", "?api-version=x")]
     [InlineData("multiple-versions", "?api-version=99.0")]
@@ -212,6 +236,21 @@ public class TestServerTests : ControllerBase
 
         var client = host.GetTestClient();
         return client;
+    }
+
+    private sealed class RejectCandidatesMatcherPolicy : MatcherPolicy, IEndpointSelectorPolicy
+    {
+        public override int Order => 100;
+
+        public bool AppliesToEndpoints(IReadOnlyList<Endpoint> endpoints) => true;
+
+        public Task ApplyAsync(HttpContext httpContext, CandidateSet candidates)
+        {
+            for (var i = 0; i < candidates.Count; i++)
+                candidates.SetValidity(i, false);
+
+            return Task.CompletedTask;
+        }
     }
 
     public class Startup
