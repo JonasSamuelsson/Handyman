@@ -39,7 +39,7 @@ public class ValuesController : ControllerBase
 }
 ```
 
-`GET /api/values?api-version=2.0` selects `GetValuesV2`. Version matching does not restore routes rejected by route constraints. Unversioned endpoints remain eligible and follow normal ASP.NET Core routing precedence.
+`GET /api/values?api-version=2.0` selects `GetValuesV2`. Version matching does not restore routes rejected by route constraints.
 
 If version validation rejects all eligible routes, the response is `ProblemDetails` with `404 Not Found` by default. The detail lists distinct version labels from routes that were eligible before version validation. This error can occur if the version is malformed, unsupported, or required but missing.
 
@@ -51,7 +51,24 @@ services.Configure<ApiVersionOptions>(options =>
     options.InvalidApiVersionStatusCode = StatusCodes.Status400BadRequest);
 ```
 
-Set `SuppressInvalidApiVersionResponse` to `true` to let routing continue without a version error response. Endpoints that reject a malformed, unsupported, or required-but-missing version remain ineligible. If no endpoint matches, fallback middleware can handle the request; otherwise ASP.NET Core returns its normal `404 Not Found`. The option defaults to `false` and is not needed for an eligible unversioned fallback endpoint.
+### Unversioned endpoint fallback
+
+`UnversionedEndpointFallback` controls whether endpoints without version metadata can handle a request that supplies a malformed or unsupported API version. It applies only when no eligible versioned endpoint accepts the supplied version. Eligibility is determined before version validation, so candidates rejected by path, method, or route constraints do not count.
+
+| `UnversionedEndpointFallbackMode` | Only unversioned candidates are eligible | Versioned candidates are also eligible but reject the version |
+| --- | --- | --- |
+| `Disallow` (`0`, default) | Reject unversioned endpoints | Reject unversioned endpoints |
+| `UnversionedOnly` (`1`) | Allow unversioned endpoints | Reject unversioned endpoints |
+| `Allow` (`2`) | Allow unversioned endpoints | Allow unversioned endpoints |
+
+For example, opt into `Allow` to let a lower-priority YARP endpoint handle versions not served by local controllers:
+
+``` csharp
+services.Configure<ApiVersionOptions>(options =>
+    options.UnversionedEndpointFallback = UnversionedEndpointFallbackMode.Allow);
+```
+
+The mode does not change routing when the request omits the version or when a versioned candidate accepts it. `SuppressInvalidApiVersionResponse` is independent: set it to `true` to leave the request unmatched instead of returning a version error if version validation rejects all eligible candidates. Rejected endpoints remain ineligible. Fallback middleware can then handle the request; otherwise ASP.NET Core returns its normal `404 Not Found`. Suppression defaults to `false`.
 
 ### Versioning schemes
 

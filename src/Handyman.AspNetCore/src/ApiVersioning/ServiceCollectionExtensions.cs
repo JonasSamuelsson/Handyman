@@ -23,7 +23,8 @@ public static class ServiceCollectionExtensions
 
         services.AddTransient<Sentinel>();
 
-        services.AddOptions<ApiVersionOptions>();
+        services.AddOptions<ApiVersionOptions>()
+            .Validate(options => Enum.IsDefined(options.UnversionedEndpointFallback), "UnversionedEndpointFallback must be a defined mode.");
         services.AddSingleton(sp => sp.GetRequiredService<IOptions<ApiVersionOptions>>().Value); // drop this on the next major version, it's only here for backwards compatibility with the old way of doing things
         services.AddSingleton<IActionDescriptorProvider, ApiVersionDescriptorProvider>();
         services.TryAddSingleton<IApiVersionParser, MajorMinorPreReleaseApiVersionParser>();

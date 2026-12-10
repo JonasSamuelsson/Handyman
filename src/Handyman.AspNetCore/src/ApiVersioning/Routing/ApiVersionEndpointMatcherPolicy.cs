@@ -37,6 +37,10 @@ internal class ApiVersionEndpointMatcherPolicy : MatcherPolicy, IEndpointSelecto
     {
         foreach (var endpoint in endpoints)
         {
+            // Strict mode also applies to unversioned routes, not framework-generated rejection endpoints.
+            if (_apiVersionOptions.UnversionedEndpointFallback == UnversionedEndpointFallbackMode.Disallow && endpoint is RouteEndpoint)
+                return true;
+
             var descriptor = endpoint.Metadata.GetMetadata<ApiVersionDescriptor>();
 
             if (descriptor is not null)
@@ -50,14 +54,18 @@ internal class ApiVersionEndpointMatcherPolicy : MatcherPolicy, IEndpointSelecto
 
     public Task ApplyAsync(HttpContext httpContext, CandidateSet candidates)
     {
-        if (!HasValidVersionedCandidate(candidates))
+        var fallbackMode = _apiVersionOptions.UnversionedEndpointFallback;
+        if (fallbackMode != UnversionedEndpointFallbackMode.Disallow && !HasValidVersionedCandidate(candidates))
             return Task.CompletedTask;
 
         IApiVersion requestedApiVersion = null;
-        var hasInvalidApiVersion = _apiVersionReader.TryRead(httpContext.Request, out var values)
-            && !_apiVersionParser.TryParse(values, out requestedApiVersion);
+        var hasRequestedApiVersion = _apiVersionReader.TryRead(httpContext.Request, out var values);
+        var hasInvalidApiVersion = hasRequestedApiVersion && !_apiVersionParser.TryParse(values, out requestedApiVersion);
+        var allowUnversioned = !hasRequestedApiVersion || fallbackMode == UnversionedEndpointFallbackMode.Allow;
 
         var shouldWriteErrorResponse = !_apiVersionOptions.SuppressInvalidApiVersionResponse;
+        var hasUnversionedCandidate = false;
+        var hasVersionMatch = false;
         ApiVersionFeature feature = null;
         List<ApiVersionDescriptor> rejectedDescriptors = null;
 
@@ -72,28 +80,39 @@ internal class ApiVersionEndpointMatcherPolicy : MatcherPolicy, IEndpointSelecto
 
             if (descriptor is null)
             {
-                shouldWriteErrorResponse = false;
+                hasUnversionedCandidate = true;
                 continue;
             }
 
             if (hasInvalidApiVersion || !TryMatchVersion(descriptor, requestedApiVersion, out var matchedVersion))
             {
                 candidates.SetValidity(i, false);
-                if (shouldWriteErrorResponse)
+                if (shouldWriteErrorResponse && !hasVersionMatch)
                     (rejectedDescriptors ??= new List<ApiVersionDescriptor>()).Add(descriptor);
                 continue;
             }
 
-            shouldWriteErrorResponse = false;
+            hasVersionMatch = true;
             if (matchedVersion is not null)
                 (feature ??= new ApiVersionFeature()).SetMatchedVersion(candidate.Endpoint, matchedVersion.Text);
         }
 
         httpContext.Features.Set(feature);
 
-        if (shouldWriteErrorResponse && rejectedDescriptors is not null)
+        if (hasVersionMatch || (hasUnversionedCandidate && allowUnversioned))
+            return Task.CompletedTask;
+
+        if (hasUnversionedCandidate)
         {
-            WriteErrorResponse(httpContext, rejectedDescriptors, _apiVersionOptions.InvalidApiVersionStatusCode);
+            // Only unversioned candidates can still be valid here.
+            for (var i = 0; i < candidates.Count; i++)
+                candidates.SetValidity(i, false);
+        }
+
+        if (shouldWriteErrorResponse && (rejectedDescriptors is not null || hasUnversionedCandidate))
+        {
+            IReadOnlyList<ApiVersionDescriptor> descriptors = rejectedDescriptors is null ? Array.Empty<ApiVersionDescriptor>() : rejectedDescriptors;
+            WriteErrorResponse(httpContext, descriptors, _apiVersionOptions.InvalidApiVersionStatusCode);
         }
 
         return Task.CompletedTask;
@@ -157,7 +176,7 @@ internal class ApiVersionEndpointMatcherPolicy : MatcherPolicy, IEndpointSelecto
             .ToArray();
 
         var detail = versions.Length == 0
-            ? "Invalid api version" // this should never happen but just in case...
+            ? "Invalid api version"
             : versions.Length == 1
                 ? $"Supported api version is {versions[0]}."
                 : $"Supported api versions are {string.Join(", ", versions)}.";

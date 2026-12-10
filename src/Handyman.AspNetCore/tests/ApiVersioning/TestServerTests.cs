@@ -28,8 +28,6 @@ public class TestServerTests : ControllerBase
     [InlineData("version-selection/latest", "5.0-RC", "GetLatest:5.0-rc")]
     [InlineData("version-selection/unversioned", "5.0-RC", "GetUnversioned:none")]
     [InlineData("version-fallback/abc", "7.0", "GetVersionedWithFallback:7.0")]
-    [InlineData("version-fallback/abc", "x", "GetUnversionedFallback")]
-    [InlineData("version-fallback/abc", "99.0", "GetUnversionedFallback")]
     public async Task ShouldInvokeCorrectEndpoint(string path, string apiVersion, string responseContent)
     {
         var client = await CreateTestClient();
@@ -89,8 +87,13 @@ public class TestServerTests : ControllerBase
     [InlineData("multiple-versions", "api-version=x", "Supported api versions are 3.0, 3.1.")]
     [InlineData("constrained/abc", "api-version=x", "Supported api version is 4.0.")]
     [InlineData("constrained/abc", "api-version=4.1", "Supported api version is 4.0.")]
+    [InlineData("version-fallback/abc", "api-version=x", "Supported api version is 7.0.")]
+    [InlineData("version-fallback/abc", "api-version=99.0", "Supported api version is 7.0.")]
     [InlineData("version-fallback/123", "api-version=x", "Supported api version is 7.0.")]
     [InlineData("version-fallback/123", "api-version=99.0", "Supported api version is 7.0.")]
+    [InlineData("unversioned-only/abc", "api-version=x", "Invalid api version")]
+    [InlineData("unversioned-only/abc", "api-version=99.0", "Invalid api version")]
+    [InlineData("constrained-fallback/abc", "api-version=4.1", "Invalid api version")]
     public async Task ShouldHandleUnsupportedApiVersion(string path, string query, params string[] errorDetails)
     {
         var client = await CreateTestClient();
@@ -121,10 +124,12 @@ public class TestServerTests : ControllerBase
     }
 
     [Theory]
-    [InlineData("")]
-    [InlineData("?api-version=x")]
-    [InlineData("?api-version=99.0")]
-    public async Task ShouldLeaveInvalidApiVersionUnmatchedWhenResponseIsSuppressed(string query)
+    [InlineData("multiple-versions", "")]
+    [InlineData("multiple-versions", "?api-version=x")]
+    [InlineData("multiple-versions", "?api-version=99.0")]
+    [InlineData("version-fallback/abc", "?api-version=x")]
+    [InlineData("version-fallback/abc", "?api-version=99.0")]
+    public async Task ShouldLeaveInvalidApiVersionUnmatchedWhenResponseIsSuppressed(string path, string query)
     {
         using var client = await CreateTestClient(services => services.Configure<ApiVersionOptions>(options =>
         {
@@ -132,10 +137,64 @@ public class TestServerTests : ControllerBase
             options.InvalidApiVersionStatusCode = StatusCodes.Status400BadRequest;
         }));
 
-        using var response = await client.GetAsync($"api-versioning/multiple-versions{query}");
+        using var response = await client.GetAsync($"api-versioning/{path}{query}");
 
         response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
         response.Content.Headers.ContentType.ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData("x")]
+    [InlineData("99.0")]
+    public async Task ShouldUseUnversionedFallbackWhenAllowed(string apiVersion)
+    {
+        using var client = await CreateTestClient(services => services.Configure<ApiVersionOptions>(options =>
+            options.UnversionedEndpointFallback = UnversionedEndpointFallbackMode.Allow));
+
+        using var response = await client.GetAsync($"api-versioning/version-fallback/abc?api-version={apiVersion}");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await response.Content.ReadAsStringAsync()).ShouldBe(nameof(GetUnversionedFallback));
+    }
+
+    [Theory]
+    [InlineData("unversioned-only/abc", "x")]
+    [InlineData("unversioned-only/abc", "99.0")]
+    [InlineData("constrained-fallback/abc", "4.1")]
+    public async Task ShouldUseUnversionedFallbackWhenOnlyUnversionedEndpointsAreEligible(string path, string apiVersion)
+    {
+        using var client = await CreateTestClient(services => services.Configure<ApiVersionOptions>(options =>
+            options.UnversionedEndpointFallback = UnversionedEndpointFallbackMode.UnversionedOnly));
+
+        using var response = await client.GetAsync($"api-versioning/{path}?api-version={apiVersion}");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await response.Content.ReadAsStringAsync()).ShouldBe(nameof(GetUnversionedFallback));
+    }
+
+    [Theory]
+    [InlineData("unversioned-only/abc", "", "GetUnversionedFallback")]
+    [InlineData("version-fallback/abc", "", "GetUnversionedFallback")]
+    [InlineData("version-fallback/abc", "?api-version=7.0", "GetVersionedWithFallback:7.0")]
+    [InlineData("version-selection/unversioned", "?api-version=5.0-RC", "GetUnversioned:none")]
+    public async Task ShouldPreserveNormalRoutingWhenRequestDoesNotNeedFallback(string path, string query, string responseContent)
+    {
+        using var client = await CreateTestClient();
+
+        using var response = await client.GetAsync($"api-versioning/{path}{query}");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await response.Content.ReadAsStringAsync()).ShouldBe(responseContent);
+    }
+
+    [Fact]
+    public async Task ShouldPreserveMethodNotAllowedWhenUnversionedFallbackIsDisallowed()
+    {
+        using var client = await CreateTestClient();
+
+        using var response = await client.PostAsync("api-versioning/unversioned-only/abc?api-version=99.0", null);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.MethodNotAllowed);
     }
 
     private static async Task<HttpClient> CreateTestClient(Action<IServiceCollection> configureServices = null)
@@ -201,6 +260,7 @@ public class TestServerTests : ControllerBase
     }
 
     [HttpGet("constrained/{id:int}"), ApiVersion("4.1", Optional = true)]
+    [HttpGet("constrained-fallback/{id:int}")]
     public string GetNumericId()
     {
         return nameof(GetNumericId);
@@ -230,13 +290,15 @@ public class TestServerTests : ControllerBase
         return $"GetUnversioned:{apiVersion ?? "none"}";
     }
 
-    [HttpGet("version-fallback/{id}"), ApiVersion("7.0", DefaultVersion = "7.0", Optional = true)]
+    [HttpGet("version-fallback/{id}"), ApiVersion("7.0")]
     public string GetVersionedWithFallback(string apiVersion)
     {
         return $"GetVersionedWithFallback:{apiVersion}";
     }
 
     [HttpGet("version-fallback/{id:alpha}", Order = 1)]
+    [HttpGet("unversioned-only/{id:alpha}")]
+    [HttpGet("constrained-fallback/{id:alpha}")]
     public string GetUnversionedFallback()
     {
         return nameof(GetUnversionedFallback);

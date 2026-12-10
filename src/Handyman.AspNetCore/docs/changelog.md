@@ -1,10 +1,11 @@
 # Handyman.AspNetCore changelog
 
-## 4.2.0 - 2026-12-09
+## 5.0.0 - 2026-12-10
 
+* **Breaking:** `UnversionedEndpointFallback` defaults to `Disallow`. If a request supplies an API version that no eligible endpoint accepts, unversioned endpoints no longer handle it, even when they are the only eligible routes. Set the mode to `UnversionedOnly` to keep accepting requests with a supplied version on unversioned-only routes. Requests that omit the version are unaffected by this setting.
 * Add support for configuring `ApiVersionOptions` with the .NET options pattern.
 * Add `SuppressInvalidApiVersionResponse` to allow fallback middleware to handle unmatched requests.
-* Preserve route constraints and allow eligible unversioned endpoints to handle requests with invalid API versions.
+* Preserve route constraints during API version matching.
 * Bind the selected endpoint's matched or default API version and validate defaults using the configured version scheme.
 * List distinct API versions from eligible routes in version error responses.
 
